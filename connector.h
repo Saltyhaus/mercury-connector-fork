@@ -75,6 +75,7 @@ extern "C" {
 typedef struct{
 // public
     char call_sign[32];
+    char also_calls[140];        // -A: extra callsigns this station answers to (MYCALL secondaries)
     char remote_call_sign[32];
     int tcp_base_port;
     char ip_address[32];

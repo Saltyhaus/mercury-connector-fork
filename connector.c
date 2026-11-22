@@ -35,6 +35,7 @@
 #include <time.h>
 #include <stdlib.h>
 #include <stdbool.h>
+#include <ctype.h>
 #include <unistd.h>
 #include <signal.h>
 #include <poll.h>
@@ -194,6 +195,33 @@ static bool parse_peers(rhizo_conn *connector, const char *list)
 }
 
 
+/* -A: extra callsigns this station answers to, comma separated; kept space
+ * separated for the MYCALL line. Up to 4 (Mercury's secondary limit). */
+static bool parse_also_calls(rhizo_conn *connector, const char *list)
+{
+    char tmp[sizeof(connector->also_calls)];
+    char *save = NULL, *tok;
+    int n = 0;
+
+    if (strlen(list) >= sizeof(tmp))
+        return false;
+    strcpy(tmp, list);
+    connector->also_calls[0] = 0;
+    for (tok = strtok_r(tmp, ",", &save); tok; tok = strtok_r(NULL, ",", &save))
+    {
+        size_t len = strlen(tok);
+        if (len == 0 || len > 15 || ++n > 4)
+            return false;
+        for (size_t k = 0; k < len; k++)
+            if (!isalnum((unsigned char) tok[k]) && tok[k] != '-')
+                return false;
+        if (connector->also_calls[0])
+            strcat(connector->also_calls, " ");
+        strcat(connector->also_calls, tok);
+    }
+    return n > 0;
+}
+
 int main (int argc, char *argv[])
 {
     rhizo_conn connector;
@@ -229,6 +257,8 @@ int main (int argc, char *argv[])
         fprintf(stderr, " -i input_spool_directory    Input spool directory (Messages to send).\n");
         fprintf(stderr, " -o output_spool_directory    Output spool directory (Received messages).\n");
         fprintf(stderr, " -c callsign                        Station Callsign (Eg: PU2HFF).\n");
+        fprintf(stderr, " -A call2[,call3,...]               Also answer calls to these callsigns (Mercury MYCALL\n");
+        fprintf(stderr, "                                    secondaries, up to 4). Outgoing calls still use -c.\n");
         fprintf(stderr, " -d remote_callsign[,call2,...] Remote Station Callsign(s). With several, outgoing mail goes in\n");
         fprintf(stderr, "                               input_spool_directory/<CALLSIGN>/; files in input_spool_directory\n");
         fprintf(stderr, "                               itself go to the first one (VARA/Mercury only). Optional: without\n");
@@ -254,7 +284,7 @@ int main (int argc, char *argv[])
 
     char *last;
     int opt;
-    while ((opt = getopt(argc, argv, "hr:si:o:c:d:p:a:t:f:s:x:m:lw:ge:")) != -1)
+    while ((opt = getopt(argc, argv, "hr:si:o:c:d:p:a:t:f:s:x:m:lw:ge:A:")) != -1)
     {
         switch (opt)
         {
@@ -272,6 +302,13 @@ int main (int argc, char *argv[])
             if (!parse_peers(&connector, optarg))
             {
                 fprintf(stderr, "Invalid -d remote callsign list: %s\n", optarg);
+                exit(EXIT_FAILURE);
+            }
+            break;
+        case 'A':
+            if (!parse_also_calls(&connector, optarg))
+            {
+                fprintf(stderr, "Invalid -A list (up to 4 callsigns: letters, digits, '-'): %s\n", optarg);
                 exit(EXIT_FAILURE);
             }
             break;

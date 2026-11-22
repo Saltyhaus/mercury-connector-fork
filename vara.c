@@ -54,6 +54,21 @@
 #include "radio_io.h"
 #include "guest.h"
 
+/* Our own callsign, or one of the -A callsigns we also answer to. */
+static bool is_our_call(rhizo_conn *connector, const char *call)
+{
+    char tmp[sizeof(connector->also_calls)];
+    char *save = NULL, *tok;
+
+    if (!strcasecmp(call, connector->call_sign))
+        return true;
+    strcpy(tmp, connector->also_calls);
+    for (tok = strtok_r(tmp, " ", &save); tok; tok = strtok_r(NULL, " ", &save))
+        if (!strcasecmp(call, tok))
+            return true;
+    return false;
+}
+
 /* Session state changes (CONNECTED, DISCONNECTED, teardown, the end of
  * setup) happen on two threads: the control rx thread sees the modem's
  * lines, the control tx thread does the work that needs the data tx thread
@@ -507,9 +522,9 @@ void *vara_control_worker_thread_rx(void *conn)
                     const char *peer = NULL;
 
                     sscanf((char *) buffer, "CONNECTED %31s %31s", src, dst);
-                    if (src[0] && strcasecmp(src, connector->call_sign))
+                    if (src[0] && !is_our_call(connector, src))
                         peer = src;
-                    else if (dst[0] && strcasecmp(dst, connector->call_sign))
+                    else if (dst[0] && !is_our_call(connector, dst))
                         peer = dst;
 
                     fprintf(stderr, "TNC: %s\n", buffer);
@@ -627,7 +642,10 @@ void *vara_control_worker_thread_tx(void *conn)
 
     // We set a call sign
     memset(buffer,0,sizeof(buffer));
-    sprintf(buffer, "MYCALL %s\r", connector->call_sign);
+    if (connector->also_calls[0])
+        snprintf(buffer, sizeof(buffer), "MYCALL %s %s\r", connector->call_sign, connector->also_calls);
+    else
+        sprintf(buffer, "MYCALL %s\r", connector->call_sign);
     connector->tcp_ret_ok &= tcp_write(connector->control_socket, (uint8_t *) buffer, strlen(buffer));
 
     memset(buffer,0,sizeof(buffer));
